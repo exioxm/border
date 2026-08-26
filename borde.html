@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tower Defense Game</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background-color: #f0f0f0;
+        }
+        #game-container {
+            margin: 20px auto;
+            position: relative;
+        }
+        #game-canvas {
+            background-color: #333;
+            border: 2px solid #000;
+        }
+        #ui-panel {
+            margin-top: 20px;
+            background-color: #fff;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        button {
+            padding: 8px 15px;
+            margin: 5px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        #tower1, #tower2 {
+            margin: 5px;
+            padding: 5px;
+            background-color: #2196F3;
+            color: white;
+            border-radius: 4px;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <h1>Tower Defense Game</h1>
+    <div id="game-container">
+        <canvas id="game-canvas" width="600" height="400"></canvas>
+    </div>
+    <div id="ui-panel">
+        <p>Health: <span id="health">100</span></p>
+        <p>Money: $<span id="money">50</span></p>
+        <p>Wave: <span id="wave">1</span></p>
+        <div>
+            <button id="tower1">Tower ($20)</button>
+            <button id="tower2">Tower ($30)</button>
+            <button id="start-wave">Start Wave</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const healthDisplay = document.getElementById('health');
+        const moneyDisplay = document.getElementById('money');
+        const waveDisplay = document.getElementById('wave');
+        const tower1Btn = document.getElementById('tower1');
+        const tower2Btn = document.getElementById('tower2');
+        const startWaveBtn = document.getElementById('start-wave');
+
+        // Game state
+        let health = 100;
+        let money = 50;
+        let wave = 1;
+        let enemies = [];
+        let towers = [];
+        let projectiles = [];
+        let selectedTower = null;
+        let isWaveActive = false;
+
+        // Enemy class
+        class Enemy {
+            constructor() {
+                this.x = 0;
+                this.y = 180;
+                this.width = 20;
+                this.height = 20;
+                this.speed = 1;
+                this.health = 100;
+                this.value = 10;
+            }
+
+            update() {
+                this.x += this.speed;
+                if (this.x > canvas.width) {
+                    health -= 10;
+                    healthDisplay.textContent = health;
+                    return true; // enemy reached end
+                }
+                return false;
+            }
+
+            draw() {
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.fillStyle = 'white';
+                ctx.fillText(this.health, this.x + 5, this.y - 5);
+            }
+        }
+
+        // Tower class
+        class Tower {
+            constructor(x, y, cost, damage) {
+                this.x = x;
+                this.y = y;
+                this.width = 20;
+                this.height = 20;
+                this.cost = cost;
+                this.damage = damage;
+                this.range = 100;
+                this.cooldown = 0;
+            }
+
+            update() {
+                if (this.cooldown > 0) this.cooldown--;
+                if (this.cooldown === 0) {
+                    // Check for enemies in range
+                    for (let enemy of enemies) {
+                        const distance = Math.sqrt((enemy.x - this.x) ** 2 + (enemy.y - this.y) ** 2);
+                        if (distance <= this.range) {
+                            projectiles.push({
+                                x: this.x,
+                                y: this.y,
+                                targetX: enemy.x,
+                                targetY: enemy.y,
+                                speed: 5,
+                                damage: this.damage
+                            });
+                            this.cooldown = 30; // cooldown frames
+                            break;
+                        }
+                    }
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = 'blue';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        // Projectile class
+        class Projectile {
+            constructor(x, y, targetX, targetY, damage) {
+                this.x = x;
+                this.y = y;
+                this.targetX = targetX;
+                this.targetY = targetY;
+                this.speed = 5;
+                this.damage = damage;
+            }
+
+            update() {
+                const angle = Math.atan2(this.targetY - this.y, this.targetX - this.x);
+                this.x += Math.cos(angle) * this.speed;
+                this.y += Math.sin(angle) * this.speed;
+
+                // Check if projectile hit enemy
+                for (let i = 0; i < enemies.length; i++) {
+                    const enemy = enemies[i];
+                    if (this.x > enemy.x && this.x < enemy.x + enemy.width &&
+                        this.y > enemy.y && this.y < enemy.y + enemy.height) {
+                        enemy.health -= this.damage;
+                        if (enemy.health <= 0) {
+                            enemies.splice(i, 1);
+                            money += enemy.value;
+                            moneyDisplay.textContent = money;
+                        }
+                        projectiles.splice(projectiles.indexOf(this), 1);
+                        return;
+                    }
+                }
+
+                // Remove if out of bounds
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    projectiles.splice(projectiles.indexOf(this), 1);
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = 'yellow';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Game loop
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Update and draw towers
+            for (let tower of towers) {
+                tower.update();
+                tower.draw();
+            }
+
+            // Update and draw projectiles
+            for (let projectile of projectiles) {
+                projectile.update();
+                projectile.draw();
+            }
+
+            // Update and draw enemies
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                if (enemy.update()) {
+                    enemies.splice(i, 1);
+                } else {
+                    enemy.draw();
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        tower1Btn.addEventListener('click', () => {
+            selectedTower = { cost: 20, damage: 10 };
+        });
+
+        tower2Btn.addEventListener('click', () => {
+            selectedTower = { cost: 30, damage: 20 };
+        });
+
+        canvas.addEventListener('click', (e) => {
+            if (!selectedTower) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            if (money >= selectedTower.cost) {
+                towers.push(new Tower(x, y, selectedTower.cost, selectedTower.damage));
+                money -= selectedTower.cost;
+                moneyDisplay.textContent = money;
+            }
+        });
+
+        startWaveBtn.addEventListener('click', () => {
+            if (isWaveActive) return;
+
+            isWaveActive = true;
+            const enemyCount = wave * 5;
+
+            for (let i = 0; i < enemyCount; i++) {
+                setTimeout(() => {
+                    enemies.push(new Enemy());
+                }, i * 1000);
+            }
+
+            setTimeout(() => {
+                isWaveActive = false;
+                wave++;
+                waveDisplay.textContent = wave;
+            }, enemyCount * 1000);
+        });
+
+        // Start the game
+        gameLoop();
+    </script>
+</body>
+</html>
